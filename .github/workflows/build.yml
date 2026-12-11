@@ -1,0 +1,53 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Android 폴더 만들기 (없을 때만)
+        run: |
+          if [ ! -d android ]; then
+            flutter create . --platforms=android --project-name pup_check --org com.hoo5801
+          fi
+          python3 tool/patch_manifest.py android/app/src/main/AndroidManifest.xml
+
+      - name: 패키지 받기
+        run: flutter pub get
+
+      - name: APK 빌드
+        run: flutter build apk --release
+
+      - name: APK 이름 바꾸기
+        run: cp build/app/outputs/flutter-apk/app-release.apk pup-check.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pup-check-apk
+          path: pup-check.apk
+
+      # 폰에서 바로 받을 수 있게 Releases에 APK 올리기
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: PUP 체크 ${{ github.run_number }}
+          files: pup-check.apk
