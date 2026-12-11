@@ -1,0 +1,22 @@
+name: pup_check
+description: FedEx 운송장을 스캔해서 PUP(픽업) 스캔 여부를 확인하는 앱
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  mobile_scanner: ^5.2.3
+  http: ^1.2.2
+  shared_preferences: ^2.3.2
+  flutter_tts: ^4.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
