@@ -14,6 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 매번 같은 서명 키를 써야 폰에서 업데이트 설치가 됨
+      - name: 서명 키 고정
+        run: |
+          mkdir -p ~/.android
+          cp tool/debug.keystore ~/.android/debug.keystore
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
