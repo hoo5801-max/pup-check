@@ -47,10 +47,12 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final MobileScannerController _scanner = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
+    autoStart: false,
   );
+  bool _cameraBusy = false;
   final FlutterTts _tts = FlutterTts();
   final List<ScanItem> _items = [];
   final Set<String> _pending = {};
@@ -67,11 +69,46 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _tts.setLanguage('ko-KR');
     _tts.setSpeechRate(0.55);
+    WidgetsBinding.instance.addObserver(this);
     _loadSettings();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startCamera();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _stopCamera();
+    }
+  }
+
+  Future<void> _startCamera() async {
+    if (_cameraBusy || !mounted) return;
+    _cameraBusy = true;
+    try {
+      await _scanner.start();
+    } catch (_) {
+      // 이미 켜져 있거나 권한이 없으면 화면의 안내(errorBuilder)로 보여 줌
+    } finally {
+      _cameraBusy = false;
+    }
+  }
+
+  Future<void> _stopCamera() async {
+    try {
+      await _scanner.stop();
+    } catch (_) {}
+  }
+
+  Future<void> _restartCamera() async {
+    await _stopCamera();
+    await Future.delayed(const Duration(milliseconds: 300));
+    await _startCamera();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _batchTimer?.cancel();
     _scanner.dispose();
     _tts.stop();
@@ -90,6 +127,8 @@ class _HomePageState extends State<HomePage> {
     if (_api == null && !_settingsShown && mounted) {
       _settingsShown = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _openSettings());
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _startCamera());
     }
   }
 
@@ -268,8 +307,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openSettings() async {
+    await _stopCamera();
+    if (!mounted) return;
     await Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsPage()));
     await _loadSettings();
+    await _restartCamera();
   }
 
   @override
@@ -294,6 +336,7 @@ class _HomePageState extends State<HomePage> {
               await p.setBool('voice', _voiceOn);
             },
           ),
+          IconButton(tooltip: '카메라 다시 켜기', icon: const Icon(Icons.cameraswitch), onPressed: _restartCamera),
           IconButton(tooltip: '플래시', icon: const Icon(Icons.flashlight_on), onPressed: () => _scanner.toggleTorch()),
           PopupMenuButton<String>(
             onSelected: (v) {
@@ -320,7 +363,11 @@ class _HomePageState extends State<HomePage> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                MobileScanner(controller: _scanner, onDetect: _onDetect),
+                MobileScanner(
+                  controller: _scanner,
+                  onDetect: _onDetect,
+                  errorBuilder: (context, error, child) => _cameraError(error),
+                ),
                 Center(
                   child: Container(
                     width: 280,
@@ -368,6 +415,35 @@ class _HomePageState extends State<HomePage> {
                     itemCount: shown.length,
                     itemBuilder: (_, i) => _tile(shown[i]),
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cameraError(MobileScannerException error) {
+    final denied = error.errorCode == MobileScannerErrorCode.permissionDenied;
+    return Container(
+      color: Colors.black,
+      padding: const EdgeInsets.all(16),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.no_photography, color: Colors.white, size: 40),
+          const SizedBox(height: 8),
+          Text(
+            denied
+                ? '카메라 권한이 꺼져 있어요.\n폰 설정 → 애플리케이션 → PUP 체크 → 권한 → 카메라 허용'
+                : '카메라를 켜지 못했어요. (${error.errorCode.name})',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: _restartCamera,
+            icon: const Icon(Icons.refresh),
+            label: const Text('카메라 다시 켜기'),
           ),
         ],
       ),
